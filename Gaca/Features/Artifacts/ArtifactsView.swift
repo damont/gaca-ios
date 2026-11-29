@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// Pages your crew has made for you, pages people shared with you, and the public gallery
-/// (gaca-android ArtifactsScreen: Mine / Shared with me / Gallery).
+/// Every page you can use (yours and shared with you, each row says which and where it lives), and the public
+/// gallery (gaca-android ArtifactsScreen: My pages / Gallery).
 struct ArtifactsView: View {
     @Environment(AppModel.self) private var model
     @State private var artifacts: [Artifact] = []
     @State private var stale = false
-    @State private var filter: ArtifactFilter = .mine
+    @State private var filter: ArtifactFilter = .pages
     @State private var showArchived = false
     @State private var query = ""
     @State private var loading = true
@@ -59,10 +59,16 @@ struct ArtifactsView: View {
     var body: some View {
         List {
             Section {
-                filterChips
-                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                    .listRowBackground(Color.clear)
-                    .moveDisabled(true)
+                VStack(alignment: .leading, spacing: 8) {
+                    filterChips
+                    // Android shows this under its header; a large iOS navigation title has no subtitle line.
+                    Text(isGallery ? "Pages other people published to the cloud" : "Yours and shared with you")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.textMeta)
+                }
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                .listRowBackground(Color.clear)
+                .moveDisabled(true)
             }
             banners
             if isGallery { galleryRows } else { pageRows }
@@ -114,7 +120,7 @@ struct ArtifactsView: View {
             Button("Add a copy") { install(t) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("A copy is made on your server and appears under Mine. It is private to you until you share it.")
+            Text("A copy is made on your server and appears under My pages. It is private to you until you share it.")
         }
         .sheet(item: $sharing, onDismiss: { Task { await load() } }) { ShareSheet(artifact: $0) { Task { await load() } } }
         .sheet(item: $publishing, onDismiss: { Task { await load() } }) { PublishSheet(artifact: $0) }
@@ -195,7 +201,7 @@ struct ArtifactsView: View {
             .onMove(perform: move)
             .moveDisabled(!query.isEmpty)
         }
-        if filter == .shared {
+        if !isGallery && !(loading && artifacts.isEmpty) {
             Section {
                 Button { model.push(.join) } label: {
                     Label("Add a shared page", systemImage: "link.badge.plus").foregroundStyle(Palette.accent)
@@ -209,12 +215,11 @@ struct ArtifactsView: View {
     @ViewBuilder private var emptyState: some View {
         if !query.isEmpty {
             EmptyState(title: "No pages match.")
-        } else if filter == .shared {
-            EmptyState(mark: .wingsLevel, title: "Nothing shared with you yet.",
-                       message: "When someone sends you a link to a page, add it here and it will show up in this list.")
-        } else {
+        } else if artifacts.isEmpty {
             EmptyState(mark: .wingsLevel, title: "Nothing here yet.",
-                       message: "Ask your crew for a page (a Costco list, a trip planner, a tracker) and it will show up here.")
+                       message: "Ask your crew for a page (a Costco list, a trip planner, a tracker), or add one someone shared with you, and it will show up here.")
+        } else {
+            EmptyState(title: "No pages match.")
         }
     }
 
@@ -351,7 +356,7 @@ struct ArtifactsView: View {
             defer { gallery.installingId = nil }
             do {
                 let page = try await model.api.installTemplate(template.id)
-                filter = .mine
+                filter = .pages
                 notice = "Added \u{201C}\(template.title)\u{201D} to your pages. It is private until you share it."
                 undo = nil
                 await load()
@@ -508,7 +513,8 @@ struct ArtifactRow: View {
         .padding(.vertical, 4)
     }
 
-    /// Private / Shared / Published, then who it is shared with or by, your role on someone else's page, and a transfer state.
+    /// Mine / Shared with me, Cloud / This server, then Shared (others are in your page) and Published, your role on
+    /// someone else's page, who shared it, and a transfer state.
     private var badges: some View {
         VStack(alignment: .leading, spacing: 2) {
             badgeLine
@@ -519,8 +525,13 @@ struct ArtifactRow: View {
     }
 
     private var badgeLine: some View {
-        HStack(spacing: 6) {
-            ForEach(artifact.badges, id: \.self) { badge in
+        FlowLayout(spacing: 6, lineSpacing: 4) {
+            ArtifactTag(text: artifact.ownershipLabel,
+                        background: artifact.isMine ? Palette.accent : Palette.suggest,
+                        ink: artifact.isMine ? Palette.onAccent : Palette.accent)
+            ArtifactTag(text: artifact.locationLabel, background: Palette.chip, ink: Palette.accent)
+            // "Private" is what Mine on this server already says, so only the badges that add something show.
+            ForEach(artifact.badges.filter { $0 != .private }, id: \.self) { badge in
                 ArtifactTag(text: badge.rawValue,
                             background: badge == .published ? Palette.successBg : Palette.chip,
                             ink: badge == .published ? Palette.successInk : Palette.accent)
@@ -579,6 +590,11 @@ struct TemplateRow: View {
                 if !meta.isEmpty {
                     Text(meta).font(.system(size: 12)).foregroundStyle(Palette.textMeta).padding(.top, 2)
                 }
+                HStack(spacing: 6) {
+                    ArtifactTag(text: "Gallery", background: Palette.successBg, ink: Palette.successInk)
+                    ArtifactTag(text: "Cloud", background: Palette.chip, ink: Palette.accent)
+                }
+                .padding(.top, 4)
                 if !template.tagList.isEmpty {
                     HStack(spacing: 4) {
                         ForEach(template.tagList.prefix(4), id: \.self) { ArtifactTag(text: $0, background: Palette.chip, ink: Palette.accent) }

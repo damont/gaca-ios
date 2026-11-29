@@ -177,7 +177,18 @@ enum PhotoPrep {
         return prepare(image)
     }
 
+    /// Photos for an artifact page: kept larger than chat photos (the API re-encodes them at 2048 px anyway).
+    static let pageMaxEdge: CGFloat = 2048
+    static let pageMaxBytes = 4_000_000
+
     static func prepare(_ image: UIImage) -> PendingPhoto? {
+        guard let jpeg = jpeg(image, maxEdge: maxEdge, maxBytes: maxBytes) else { return nil }
+        return PendingPhoto(jpeg: jpeg, thumbnail: resize(image, maxEdge: 256))
+    }
+
+    /// Upright JPEG no longer than `maxEdge` on its long side, lowering the quality until it fits `maxBytes`.
+    /// HEIC and PNG come out as JPEG too (drawing the UIImage applies its orientation).
+    static func jpeg(_ image: UIImage, maxEdge: CGFloat, maxBytes: Int) -> Data? {
         let resized = resize(image, maxEdge: maxEdge)
         var quality: CGFloat = 0.85
         var jpeg = resized.jpegData(compressionQuality: quality)
@@ -185,9 +196,12 @@ enum PhotoPrep {
             quality -= 0.15
             jpeg = resized.jpegData(compressionQuality: quality)
         }
-        guard let jpeg else { return nil }
-        return PendingPhoto(jpeg: jpeg, thumbnail: resize(image, maxEdge: 256))
+        guard let jpeg, jpeg.count <= maxBytes else { return nil }
+        return jpeg
     }
+
+    /// One photo for a page's `app.photos.add()`.
+    static func preparePage(_ image: UIImage) -> Data? { jpeg(image, maxEdge: pageMaxEdge, maxBytes: pageMaxBytes) }
 
     static func resize(_ image: UIImage, maxEdge: CGFloat) -> UIImage {
         let size = image.size

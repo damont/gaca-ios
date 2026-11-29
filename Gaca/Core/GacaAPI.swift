@@ -246,6 +246,11 @@ extension APIClient {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// Adds one photo to a page (the JPEG bytes). Returns the API's PhotoOut JSON untouched, for the page.
+    func uploadArtifactPhoto(_ id: String, jpeg: Data) async throws -> Data {
+        try await data(for: request("POST", "artifacts/\(id.urlPath)/photos", body: jpeg, contentType: "image/jpeg"))
+    }
+
     /// Forward one `window.app.*` data call from an artifact page; the API does the dispatch.
     /// Returns the raw JSON body for the page.
     func artifactCall(_ id: String, method: String, args: Data) async throws -> Data {

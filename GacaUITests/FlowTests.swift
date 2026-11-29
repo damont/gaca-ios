@@ -123,7 +123,7 @@ final class FlowTests: XCTestCase {
         let row = app.staticTexts["Nightly backup finished"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.swipeRight()
-        app.buttons["Handled"].tap()
+        app.buttons["Glad to know"].tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: 10))
         app.buttons["History"].tap()
         XCTAssertTrue(app.staticTexts["Nightly backup finished"].waitForExistence(timeout: 10))
@@ -188,6 +188,11 @@ final class FlowTests: XCTestCase {
     func testArtifactsListAndViewer() {
         app.tabBars.buttons["Artifacts"].tap()
         XCTAssertTrue(app.staticTexts["Disk usage"].waitForExistence(timeout: 10))
+        // One list: each row says whose page it is and where it lives.
+        XCTAssertTrue(element(containing: "My pages").exists)
+        XCTAssertFalse(app.buttons["Shared with me"].exists, "no separate Shared with me chip any more")
+        XCTAssertTrue(element(containing: "Yours and shared with you").exists)
+        XCTAssertTrue(element(containing: "This server").exists, "location label on a local page")
         shot("17-artifacts")
         app.staticTexts["Disk usage"].tap()
         XCTAssertTrue(app.webViews.staticTexts["E2E page body"].waitForExistence(timeout: 15))
@@ -209,5 +214,96 @@ final class FlowTests: XCTestCase {
         runNow.tap()
         XCTAssertTrue(element(containing: "Requested.").waitForExistence(timeout: 10))
         shot("20-automation-detail")
+    }
+
+    // MARK: Reminders (gaca/docs/reminders.md "In the app")
+
+    func testReminderCardInChatWithUndo() {
+        let field = app.textFields["composer.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("remind me to call the dentist tomorrow")
+        app.buttons["composer.send"].tap()
+
+        let card = element(containing: "Call the dentist")
+        XCTAssertTrue(card.waitForExistence(timeout: 30), "the reminder card under the reply")
+        XCTAssertTrue(element(containing: "Alert set for Tomorrow").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(containing: "delivered within half an hour").exists)
+        shot("21-reminder-card")
+        let undo = app.buttons["reminder.undo"]
+        XCTAssertTrue(undo.exists)
+        undo.tap()
+        XCTAssertTrue(element(containing: "Cancelled").waitForExistence(timeout: 10), "Undo cancels it")
+        XCTAssertFalse(app.buttons["reminder.undo"].exists, "no Undo once cancelled")
+        shot("22-reminder-cancelled")
+    }
+
+    func testLaterNoteCard() {
+        let field = app.textFields["composer.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("remind me later to look at the gutters")
+        app.buttons["composer.send"].tap()
+        XCTAssertTrue(element(containing: "Look at the gutters").waitForExistence(timeout: 30))
+        XCTAssertTrue(element(containing: "Saved for later").exists)
+        shot("23-note-card")
+    }
+
+    func testFiredReminderAlertHasAClock() {
+        app.tabBars.buttons["Alerts"].tap()
+        XCTAssertTrue(app.staticTexts["Renew the car registration"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element(containing: "Timed alert").exists, "a clock instead of the severity dot")
+        shot("24-timed-alert")
+    }
+
+    func testSuggestedReminderActionOffersUndo() {
+        app.tabBars.buttons["Alerts"].tap()
+        let alert = app.staticTexts["Dentist moved your cleaning to Thursday"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        alert.tap()
+        let action = element(containing: "Alert me Thursday 8am")
+        XCTAssertTrue(action.waitForExistence(timeout: 10))
+        action.tap()
+        let undo = app.buttons["alert.reminder.undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 30), "the finished action offers Undo")
+        shot("25-suggested-reminder-set")
+        undo.tap()
+        XCTAssertTrue(element(containing: "Alert cancelled").waitForExistence(timeout: 10))
+        shot("26-suggested-reminder-undone")
+    }
+
+    // MARK: Photos on pages (gaca/docs/artifact-photos.md)
+
+    func testPagePhotoAdd() {
+        app.tabBars.buttons["Artifacts"].tap()
+        XCTAssertTrue(app.staticTexts["Meal photos"].waitForExistence(timeout: 10))
+        app.staticTexts["Meal photos"].tap()
+        let add = app.webViews.buttons["Add photos"]
+        XCTAssertTrue(add.waitForExistence(timeout: 15))
+
+        // Cancel answers the page with no photos.
+        add.tap()
+        let choose = app.buttons["Choose Photos"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 5), "the app's own dialog")
+        shot("27-page-photo-dialog")
+        // iOS 26 shows the dialog as a popover with no Cancel: tapping outside it cancels.
+        if app.buttons["Cancel"].exists {
+            app.buttons["Cancel"].tap()
+        } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        }
+        XCTAssertTrue(app.webViews.staticTexts["added: 0"].waitForExistence(timeout: 10))
+
+        // Choose one from the simulator's library: it is shrunk, uploaded, and the page gets its id.
+        add.tap()
+        XCTAssertTrue(choose.waitForExistence(timeout: 5))
+        choose.tap()
+        let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 15), "the photo library")
+        photo.tap()
+        let done = app.buttons["Add"].exists ? app.buttons["Add"] : app.buttons["Done"]
+        if done.waitForExistence(timeout: 3) { done.tap() }
+        XCTAssertTrue(app.webViews.staticTexts["added: 1"].waitForExistence(timeout: 20), "uploaded and answered")
+        shot("28-page-photo-added")
     }
 }

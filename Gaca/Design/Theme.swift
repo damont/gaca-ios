@@ -26,6 +26,8 @@ enum Palette {
     static let successInk = Color(hex: "#2F5C3F")
     /// Text on the urgent background (the urgent dot is too light for small text there).
     static let urgentInk = Color(hex: "#8A3220")
+    /// Text and icon on the warn background: the clock on a reminder card and a timed alert (gaca-android ReminderInk).
+    static let reminderInk = Color(hex: "#7A5F2E")
 }
 
 /// Severity is a closed set on the API (info | warn | urgent), so clients may switch on it.
