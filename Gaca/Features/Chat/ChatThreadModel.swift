@@ -24,6 +24,11 @@ final class ChatThreadModel {
     var currentTool: String?
     var runStartedAt: Date?
 
+    /// Every reminder this thread has seen, newest read of each. Cancelled ones stay so their card can say so.
+    var reminders: [Reminder] = []
+    /// What Undo is doing for a reminder, by id.
+    var reminderUndo: [String: ReminderUndo] = [:]
+
     struct PendingMessage: Equatable {
         let text: String
         let photos: [PendingPhoto]
@@ -40,6 +45,11 @@ final class ChatThreadModel {
     }
 
     var messages: [Message] { detail?.messages ?? [] }
+
+    /// Which reminders each reply made, worked out from when they were created (see `Reminders.byReply`).
+    var remindersByReply: [String: [Reminder]] {
+        Reminders.byReply(messages: messages, reminders: reminders, sessionId: sessionId)
+    }
 
     /// What to say under the crew member's name in the header.
     var status: String? {
@@ -80,6 +90,31 @@ final class ChatThreadModel {
         } catch is CancellationError {
         } catch {
             if detail == nil { loadError = error.localizedDescription }
+        }
+        // After every read of the chat (opening it, a reply finishing, pull to refresh), so a new reply's card shows.
+        await loadReminders()
+    }
+
+    /// Best-effort: with none, replies simply show no reminder card. Merged, so a cancelled one keeps its card.
+    func loadReminders() async {
+        guard let fresh = try? await api.openReminders() else { return }
+        var seen = Dictionary(reminders.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+        for r in fresh { seen[r.id] = r }
+        reminders = seen.values.sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+    }
+
+    /// Undo on a reminder card. On failure the card says so and offers Retry; a reminder that has already fired
+    /// comes back from the API as fired on the next read, and its card then drops Undo.
+    func undoReminder(_ id: String) async {
+        guard reminderUndo[id] != .working else { return }
+        reminderUndo[id] = .working
+        do {
+            let updated = try await api.cancelReminder(id)
+            reminders = reminders.map { $0.id == id ? updated : $0 }
+            reminderUndo[id] = .done
+        } catch {
+            reminderUndo[id] = .failed
+            await loadReminders()
         }
     }
 

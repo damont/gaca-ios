@@ -14,14 +14,14 @@ struct InboxView: View {
         case attention = "Needs attention", history = "History"
         var id: String { rawValue }
         /// `new` is the only open status: whatever is mid-run or waiting on you is still open. History is every
-        /// way an alert can end (done by Hermes, by you, good to know, not useful).
+        /// way an alert can end (done by Hermes, by you, glad to know, not useful).
         var statuses: [String] {
             switch self {
             case .attention: return ["new"]
             case .history: return ["done_by_gaca", "done_by_me", "noted", "not_useful"]
             }
         }
-        /// Only open alerts can be swiped away: left = not useful, right = I handled it.
+        /// Only open alerts can be swiped away: left = not useful, right = glad to know (gaca-android InboxScreen).
         var swipeable: Bool { self == .attention }
     }
 
@@ -79,20 +79,20 @@ struct InboxView: View {
                     .listRowSeparator(.hidden)
                     .swipeActions(edge: .leading, allowsFullSwipe: true) {
                         if tab.swipeable {
-                            Button { resolve(alert, act: true) } label: { Label("Handled", systemImage: "checkmark") }
+                            Button { resolve(alert, act: true) } label: { Label("Glad to know", systemImage: "checkmark") }
                                 .tint(Palette.accent)
                         }
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         if tab.swipeable {
-                            Button { resolve(alert, act: false) } label: { Label("Ignore", systemImage: "xmark") }
+                            Button { resolve(alert, act: false) } label: { Label("Not useful", systemImage: "xmark") }
                                 .tint(Color(hex: "#7A838C"))
                         }
                     }
             }
 
             if tab == .attention && !alerts.isEmpty {
-                Text("Swipe right when it's handled, left to ignore")
+                Text("Swipe left if not useful, right if glad to know")
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.textSecondary)
                     .frame(maxWidth: .infinity)
@@ -134,7 +134,7 @@ struct InboxView: View {
         withAnimation { alerts.removeAll { $0.id == alert.id } }
         Task {
             do {
-                _ = try await model.api.closeAlert(alert.id, reason: act ? "done_by_me" : "not_useful")
+                _ = try await model.api.closeAlert(alert.id, reason: act ? "noted" : "not_useful")
             } catch {
                 self.error = error.localizedDescription
             }
@@ -151,7 +151,17 @@ struct AlertRow: View {
         let severity = SeverityStyle.of(alert.severity)
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .top, spacing: 10) {
-                Circle().fill(severity.dot).frame(width: 9, height: 9).padding(.top, 6)
+                if alert.kind == "reminder" {
+                    // A reminder that went off: the clock instead of the severity dot.
+                    Image(systemName: "clock")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Palette.reminderInk)
+                        .frame(width: 9, height: 9)
+                        .padding(.top, 6)
+                        .accessibilityLabel("Timed alert")
+                } else {
+                    Circle().fill(severity.dot).frame(width: 9, height: 9).padding(.top, 6)
+                }
                 Text(alert.title)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Palette.textPrimary)

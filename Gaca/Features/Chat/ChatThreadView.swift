@@ -97,11 +97,17 @@ struct ChatThreadView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 40)
                         }
+                        let byReply = model.remindersByReply
                         ForEach(Array(model.messages.enumerated()), id: \.element.id) { index, message in
                             if let label = DayDivider.label(for: message, previous: index > 0 ? model.messages[index - 1] : nil) {
                                 DayDivider(text: label)
                             }
                             MessageView(message: message, crewName: crewName, style: style, removed: crewRemoved)
+                            ForEach(byReply[message.id] ?? []) { reminder in
+                                ReminderCard(reminder: reminder, undo: model.reminderUndo[reminder.id]) {
+                                    Task { await model.undoReminder(reminder.id) }
+                                }
+                            }
                         }
                         if let pending = model.pending {
                             UserBubble(text: pending.text, localPhotos: pending.photos.map(\.thumbnail), attachments: [])
@@ -501,4 +507,49 @@ extension MarkdownUI.Theme {
             config.label.foregroundStyle(Palette.textSecondary).padding(.leading, 12)
                 .overlay(alignment: .leading) { Rectangle().fill(Palette.border).frame(width: 3) }
         }
+}
+
+/// What the agent set up for you, right under its reply: the text, when, and Undo. A reminder with a time is
+/// warm-tinted with the clock; a note saved for later is grey and says it won't alert you. Once it has fired the card
+/// says so and drops Undo, and once cancelled it is struck through (gaca-android ThreadTurns ReminderCard).
+struct ReminderCard: View {
+    let reminder: Reminder
+    let undo: ReminderUndo?
+    let onUndo: () -> Void
+
+    var body: some View {
+        let card = Reminders.card(reminder, undo: undo)
+        let warn = SeverityStyle.of("warn"), info = SeverityStyle.of("info")
+        HStack(spacing: 12) {
+            Image(systemName: reminder.isNote ? "bookmark.fill" : "clock")
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(reminder.isNote ? Palette.textSecondary : Palette.reminderInk)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(reminder.text)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.textPrimary)
+                    .strikethrough(card.cancelled)
+                Text(card.subtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(card.failed ? Palette.urgentInk : Palette.textSecondary)
+            }
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if card.offersUndo {
+                Button(card.undoLabel, action: onUndo)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.accent)
+                    .buttonStyle(.borderless)
+                    .frame(minHeight: 44)
+                    .disabled(card.working)
+                    .accessibilityIdentifier("reminder.undo")
+            }
+        }
+        .padding(.leading, 14).padding(.trailing, 10)
+        .background(RoundedRectangle(cornerRadius: 16).fill(reminder.isNote ? info.background : warn.background))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("reminder.card")
+    }
 }

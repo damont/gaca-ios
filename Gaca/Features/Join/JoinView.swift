@@ -47,7 +47,7 @@ struct JoinView: View {
         case .joining: SheetWorking(text: "Adding it…")
         case .joined(let page, let title):
             Text("Added \u{201C}\(title)\u{201D}").font(.system(size: 18, weight: .semibold)).foregroundStyle(Palette.textPrimary)
-            Text("It's in your Artifacts, under Shared with me.").font(.system(size: 15)).foregroundStyle(Palette.textSecondary)
+            Text("It's in your Artifacts, marked Shared with me.").font(.system(size: 15)).foregroundStyle(Palette.textSecondary)
             if let id = page.id, !id.isEmpty {
                 SheetPrimaryButton(title: "Open it") { model.openArtifact(id) }
             }

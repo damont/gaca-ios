@@ -16,11 +16,17 @@ struct AlertDetailView: View {
     @State private var busy = false
     @State private var openingChat = false
     @State private var closing = false
+    /// The reminder a finished "Alert me…" action set up, while it can still be taken back, and what Undo did.
+    @State private var suggestedReminder: Reminder?
+    @State private var suggestedReminderUndo: ReminderUndo?
 
     /// Read the alert again every few seconds while the API says an action is running.
     private static let pollInterval: Duration = .seconds(3)
 
     private var working: Bool { alert?.flow.currentPhase == "working" }
+    private var reminderActionDone: Bool {
+        alert?.actionList.contains { $0.kind == "reminder" && $0.runState == "done" } ?? false
+    }
 
     var body: some View {
         Group {
@@ -46,6 +52,14 @@ struct AlertDetailView: View {
                 guard let fresh = try? await model.api.alert(alertId) else { continue }
                 alert = fresh
                 if fresh.flow.currentPhase != "working" { return }
+            }
+        }
+        // Once a "Remind me…" action has finished, find the reminder it made (it carries this alert's id) so the row
+        // can offer Undo. Best-effort: with none found the row simply has no Undo.
+        .task(id: reminderActionDone) {
+            guard reminderActionDone, suggestedReminder == nil else { return }
+            if let open = try? await model.api.openReminders() {
+                suggestedReminder = open.first { $0.sourceAlertId == alertId && $0.state == "pending" }
             }
         }
         // Coming back from the mail app: read it again.
@@ -235,12 +249,26 @@ struct AlertDetailView: View {
                     tile(Palette.successDot) {
                         Image(systemName: "checkmark").font(.system(size: 17, weight: .bold)).foregroundStyle(Palette.onAccent)
                     }
+                    let undoable = action.kind == "reminder" && suggestedReminder != nil
                     VStack(alignment: .leading, spacing: 2) {
                         Text(action.label).font(.system(size: 15, weight: .semibold))
-                        if let summary = result?.summary { Text(summary).font(.system(size: 14)) }
+                        let summary = undoable && suggestedReminderUndo == .done ? "Alert cancelled" : result?.summary
+                        if let summary { Text(summary).font(.system(size: 14)) }
+                        if undoable && suggestedReminderUndo == .failed {
+                            Text("Couldn't cancel it. Still set.").font(.system(size: 14)).foregroundStyle(Palette.urgentInk)
+                        }
                     }
                     .foregroundStyle(Palette.successInk)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    if undoable && suggestedReminderUndo != .done {
+                        Button(suggestedReminderUndo == .failed ? "Retry" : "Undo") { undoSuggestedReminder() }
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Palette.successInk)
+                            .buttonStyle(.borderless)
+                            .frame(minHeight: 44)
+                            .disabled(suggestedReminderUndo == .working)
+                            .accessibilityIdentifier("alert.reminder.undo")
+                    }
                     if let link = result?.links?.first(where: \.isWeb), let url = URL(string: link.url) {
                         Button { openURL(url) } label: {
                             Image(systemName: "arrow.up.right.square")
@@ -346,6 +374,7 @@ struct AlertDetailView: View {
         guard let kind else { return "checkmark.circle" }
         if kind.hasPrefix("calendar") { return "calendar" }
         if kind.hasPrefix("email") { return "envelope" }
+        if kind == "reminder" { return "clock" }
         return "checkmark.circle"
     }
 
@@ -464,6 +493,20 @@ struct AlertDetailView: View {
                 alert = try await model.api.runAlertAction(alertId, index: index)
             } catch {
                 if Self.isStale(error) { await refresh() } else { self.error = error.localizedDescription }
+            }
+        }
+    }
+
+    /// Undo on the finished "Alert me…" action.
+    private func undoSuggestedReminder() {
+        guard let reminder = suggestedReminder, suggestedReminderUndo != .working else { return }
+        suggestedReminderUndo = .working
+        Task {
+            do {
+                _ = try await model.api.cancelReminder(reminder.id)
+                suggestedReminderUndo = .done
+            } catch {
+                suggestedReminderUndo = .failed
             }
         }
     }

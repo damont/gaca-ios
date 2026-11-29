@@ -22,6 +22,8 @@ struct ArtifactViewer: View {
     @State private var askedSessionId: String?
     @State private var sharing: Artifact?
     @State private var publishing: Artifact?
+    /// The Take Photo / Choose Photo dialog a page's `app.photos.add()` opens.
+    @State private var photoRequests = PagePhotoRequests()
 
     var body: some View {
         ZStack {
@@ -89,6 +91,7 @@ struct ArtifactViewer: View {
         } message: {
             Text("The page and everything it stored will be gone for good. Archive it instead to just tidy it away.")
         }
+        .pagePhotoPicker(photoRequests)
         .sheet(item: $sharing, onDismiss: { Task { if let a = try? await model.api.artifact(artifactId) { artifact = a } } }) { ShareSheet(artifact: $0) }
         .sheet(item: $publishing, onDismiss: { Task { if let a = try? await model.api.artifact(artifactId) { artifact = a } } }) { PublishSheet(artifact: $0) }
         .onChange(of: scenePhase) { _, phase in
@@ -130,6 +133,9 @@ struct ArtifactViewer: View {
         case "toast":
             show(String((call.args["message"] as? String ?? "").prefix(200)))
             return .ok("null")
+        case "photo.add":
+            // The page asks; the APP shows the dialog and uploads. The page only ever gets photo ids back.
+            return await addPhotos(multiple: call.args["multiple"] as? Bool ?? false)
         default:
             do {
                 let data = try await model.api.artifactCall(artifactId, method: call.method, args: call.argsJSON)
@@ -141,6 +147,34 @@ struct ArtifactViewer: View {
                 return .failure(status: 0, message: error.localizedDescription)
             }
         }
+    }
+
+    /// Shows the dialog, shrinks and uploads each picked photo, and answers `{photos: [PhotoOut…]}` with the ones that
+    /// uploaded (`[]` when the person cancelled). Only when every one failed does the page get an error.
+    private func addPhotos(multiple: Bool) async -> BridgeReply {
+        if photoRequests.isBusy { return .failure(status: 409, message: "already adding photos") }
+        let picked = await photoRequests.pick(multiple: multiple) ?? []
+        var added: [String] = []
+        var lastError: (Int, String)?
+        for image in picked {
+            guard let image, let jpeg = await Task.detached(operation: { PhotoPrep.preparePage(image) }).value else {
+                lastError = (422, "that photo couldn't be read")
+                continue
+            }
+            do {
+                let body = try await model.api.uploadArtifactPhoto(artifactId, jpeg: jpeg)
+                added.append(String(decoding: body, as: UTF8.self))
+            } catch APIError.http(let status, let detail, _, _) {
+                lastError = (status, detail ?? "request failed (\(status))")
+            } catch {
+                lastError = (0, error.localizedDescription)
+            }
+        }
+        if !picked.isEmpty && added.isEmpty {
+            let (status, message) = lastError ?? (422, "the photo couldn't be added")
+            return .failure(status: status == 0 ? 422 : status, message: message)
+        }
+        return .ok(#"{"photos":["# + added.joined(separator: ",") + "]}")
     }
 
     /// "Ask about this page": opens the chat the page came from with the text drafted.

@@ -13,6 +13,10 @@ Replies are scripted from the message text:
   * contains "page"  → also links the artifact named by FAKE_ARTIFACT_ID, if set
   * contains "fail"  → the run fails
   * contains "slow"  → long pauses, so the live "Using …" row stays up
+  * contains "remind" → makes a reminder through gaca-api the way the gaca-reminders skill does
+    (FAKE_GACA_BASE + FAKE_GACA_TOKEN, an agent token with the reminders scope). From an alert action
+    (the prompt carries the alert's title) it is a suggested reminder tied to that alert; from a chat, a
+    chat reminder; "later" makes a note with no time.
 """
 from __future__ import annotations
 
@@ -23,6 +27,7 @@ import os
 import time
 import uuid
 
+import httpx
 import uvicorn
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -74,6 +79,29 @@ def _reply_for(text: str) -> tuple[list[tuple[str, float]], str, bool]:
     return tools, reply, False
 
 
+async def _make_reminder(text: str) -> None:
+    """What the real agent does with the gaca-reminders skill: POST /api/reminders with its own token."""
+    base, token = os.environ.get("FAKE_GACA_BASE"), os.environ.get("FAKE_GACA_TOKEN")
+    if not base or not token:
+        return
+    headers = {"Authorization": f"Bearer {token}"}
+    tomorrow = time.gmtime(time.time() + 86400)
+    due = time.strftime("%Y-%m-%dT15:00:00Z", tomorrow)
+    async with httpx.AsyncClient(base_url=base.rstrip("/") + "/", headers=headers, timeout=10) as client:
+        source: dict = {"kind": "chat", "crew": "hermes"}
+        body: dict = {"text": "Call the dentist", "due_at": due, "explicit_time": True, "source": source}
+        if "later" in text.lower():
+            body = {"text": "Look at the gutters", "source": source}
+        # An action run's prompt carries the alert; find which one by its title, as the agent knows it.
+        alerts = (await client.get("alerts", params={"status": "new"})).json()
+        for alert in alerts.get("alerts", alerts) if isinstance(alerts, dict) else alerts:
+            if alert.get("title") and alert["title"] in text:
+                body = {"text": alert["title"], "due_at": due, "explicit_time": True,
+                        "source": {"kind": "alert", "crew": "hermes", "alert_id": alert["id"]}}
+                break
+        await client.post("reminders", json=body)
+
+
 async def run_events(request: Request) -> StreamingResponse:
     run_id = request.path_params["run_id"]
     run = RUNS.get(run_id, {"text": ""})
@@ -90,6 +118,8 @@ async def run_events(request: Request) -> StreamingResponse:
         if failed:
             yield frame("run.failed", error="The fake agent was asked to fail.")
             return
+        if "remind" in run["text"].lower():
+            await _make_reminder(run["text"])
         for word in reply.split(" "):
             yield frame("message.delta", delta=word + " ")
             await asyncio.sleep(0.03)

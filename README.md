@@ -74,7 +74,7 @@ More in the [gaca README](https://github.com/damont/gaca#push-notifications-opti
 ## Testing against a local API with a fake agent
 
 `tools/fake_hermes.py` stands in for a Hermes gateway. It produces tool activity, streamed
-replies, failures and artifact links, so the full chat flow can be tested without a real
+replies, failures, artifact links and reminders (made through the API with an agent token), so the full chat flow can be tested without a real
 agent:
 
 ```bash

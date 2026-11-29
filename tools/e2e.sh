@@ -48,8 +48,14 @@ ARTIFACT=$(post artifacts '{"title":"Disk usage","description":"By directory, re
   "state":{"count":1},
   "html":"<h1>Disk usage</h1><p>E2E page body</p><p id=\"c\">loading</p><script>app.state.get().then(function(s){document.getElementById(\"c\").textContent=\"count: \"+(s.count||0)})</script>"}' | json "['id']")
 
+# The agent's own token, for the fake agent to make reminders with (what the gaca-reminders skill uses).
+AGENT_TOKEN=$(post tokens '{"name":"e2e-agent","scopes":["alerts","reminders"]}' | json "['token']")
+
+PHOTOS=$(post artifacts '{"title":"Meal photos","description":"Add a photo of each meal","crew":"hermes","state":{},
+  "html":"<h1>Meal photos</h1><button id=\"add\" onclick=\"go()\">Add photos</button><p id=\"r\">none yet</p><script>function go(){app.photos.add({multiple:true}).then(function(p){r.textContent=`added: `+p.length},function(e){r.textContent=`error: `+e.message})}</script>"}' | json "['id']")
+
 echo "› starting fake Hermes on :$HERMES_PORT (artifact $ARTIFACT)"
-(cd "$HERE" && FAKE_ARTIFACT_ID="$ARTIFACT" uv run --project "$API_DIR" python tools/fake_hermes.py --port "$HERMES_PORT" >"$WORK/hermes.log" 2>&1) &
+(cd "$HERE" && FAKE_ARTIFACT_ID="$ARTIFACT" FAKE_GACA_BASE="$BASE" FAKE_GACA_TOKEN="$AGENT_TOKEN" uv run --project "$API_DIR" python tools/fake_hermes.py --port "$HERMES_PORT" >"$WORK/hermes.log" 2>&1) &
 PIDS+=($!)
 wait_for "http://127.0.0.1:$HERMES_PORT/v1/skills"
 
@@ -62,6 +68,9 @@ post alerts "{\"kind\":\"disk.low\",\"severity\":\"urgent\",\"title\":\"Disk usa
   \"data\":{\"volume\":\"/dev/sda1\",\"used\":\"92%\",\"free_gb\":9.4},\"artifact_id\":\"$ARTIFACT\",
   \"suggested_actions\":[{\"label\":\"Prune old Docker images\",\"prompt\":\"Prune old Docker images on gaca-pi.\"}],
   \"links\":[{\"url\":\"https://example.com/dash\",\"label\":\"Dashboard\"}]}" >/dev/null
+post alerts '{"kind":"appointment","severity":"warn","title":"Dentist moved your cleaning to Thursday","body":"Thursday 9:00 AM at 1450 Market St.","crew":"hermes","source":"hermes",
+  "suggested_actions":[{"label":"Alert me Thursday 8am","kind":"reminder","prompt":"Remind the person Thursday at 8am: Dentist moved your cleaning to Thursday."}]}' >/dev/null
+post alerts '{"kind":"reminder","severity":"info","title":"Renew the car registration","body":"You asked to be alerted today.","crew":"hermes","source":"reminders"}' >/dev/null
 post alerts '{"kind":"backup","severity":"info","title":"Nightly backup finished","body":"42 GB written, 0 errors.","crew":"hermes","source":"hermes"}' >/dev/null
 post alerts '{"kind":"trading","severity":"warn","title":"AAPL crossed your $230 alert","body":"Up 3.2% today on an earnings beat.","crew":"trading","source":"trading"}' >/dev/null
 

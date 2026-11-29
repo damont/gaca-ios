@@ -10,9 +10,10 @@ enum ArtifactRole: String, Sendable {
     var label: String { rawValue.capitalized }
 }
 
-/// The chips on the Artifacts tab. Mine and Shared with me split the list; Gallery is a different list altogether.
+/// The two views on the Artifacts tab: every page you can use (yours and shared with you, each card says which),
+/// or the cloud gallery.
 enum ArtifactFilter: String, CaseIterable, Identifiable, Sendable {
-    case mine = "Mine", shared = "Shared with me", gallery = "Gallery"
+    case pages = "My pages", gallery = "Gallery"
     var id: String { rawValue }
 }
 
@@ -47,11 +48,15 @@ extension Artifact {
 
     func matches(_ filter: ArtifactFilter) -> Bool {
         switch filter {
-        case .mine: return isMine
-        case .shared: return isSharedWithMe
+        case .pages: return true
         case .gallery: return false
         }
     }
+
+    /// The first label on a card: whose page this is.
+    var ownershipLabel: String { isMine ? "Mine" : "Shared with me" }
+    /// The second label: whether it lives in the GACA Cloud or on your own server.
+    var locationLabel: String { isCloud ? "Cloud" : "This server" }
 
     /// Private (only you), Shared (someone else is in it, or it is theirs), Published (in the gallery).
     /// A page in the cloud with nobody else in it is still private.
